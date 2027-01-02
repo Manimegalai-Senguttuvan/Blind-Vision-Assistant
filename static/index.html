@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Blind Vision Assistant — Live AI Guidance</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #131e33;
+      --border: #253552;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --red: #ef4444;
+      --blue: #3b82f6;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    header {
+      padding: 16px 20px;
+      background: #0f172a;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      letter-spacing: 0.3px;
+    }
+    .status-pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      background: #1e293b;
+      border: 1px solid var(--border);
+    }
+    .status-pill.active { background: rgba(34, 197, 94, 0.16); color: #86efac; border-color: #22c55e; }
+    .status-pill.paused { background: rgba(239, 68, 68, 0.16); color: #fca5a5; border-color: #ef4444; }
+    main {
+      flex: 1;
+      max-width: 1080px;
+      width: 100%;
+      margin: 0 auto;
+      padding: 16px;
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 16px;
+    }
+    @media (max-width: 860px) {
+      main { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .viewport {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #020617;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+    video, canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+    video { opacity: 0; pointer-events: none; }
+    .controls {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 10px;
+      padding: 14px 12px;
+      font-size: 0.98rem;
+      font-weight: 700;
+      color: #fff;
+      transition: transform 0.08s ease, opacity 0.15s ease;
+    }
+    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-start { background: var(--green); color: #052e16; grid-column: span 2; font-size: 1.08rem; }
+    .btn-pause { background: var(--red); }
+    .btn-view { background: var(--blue); }
+    .btn-voice { background: var(--amber); color: #1f1300; }
+    .btn-scene { background: #7c3aed; }
+    .guidance-box {
+      background: #0b1324;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      min-height: 92px;
+      font-size: 1.02rem;
+      line-height: 1.45;
+    }
+    .label {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .metric {
+      background: #0b1324;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      text-align: center;
+    }
+    .metric strong { display: block; font-size: 1.15rem; }
+    .metric span { font-size: 0.78rem; color: var(--muted); }
+    .shortcuts {
+      font-size: 0.85rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    kbd {
+      background: #1e293b;
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 1px 6px;
+      color: var(--text);
+      font-family: monospace;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Blind Vision Assistant</h1>
+    <div id="statusPill" class="status-pill" role="status">Ready to Start</div>
+  </header>
+
+  <main>
+    <section class="card" aria-label="Live Vision Feed">
+      <div class="viewport">
+        <video id="video" playsinline muted autoplay></video>
+        <canvas id="overlay" width="640" height="480"></canvas>
+      </div>
+      <div class="metrics">
+        <div class="metric">
+          <strong id="fpsVal">0</strong>
+          <span>FPS</span>
+        </div>
+        <div class="metric">
+          <strong id="latVal">0 ms</strong>
+          <span>Inference</span>
+        </div>
+        <div class="metric">
+          <strong id="objVal">0</strong>
+          <span>Objects</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-label="Voice Guidance and Controls">
+      <div class="controls">
+        <button id="startBtn" class="btn-start" aria-label="Start Camera and Voice Guidance">
+          Start Camera &amp; Voice Guidance
+        </button>
+        <button id="pauseBtn" class="btn-pause" disabled aria-label="Pause or Resume Voice Guidance (Shortcut s)">
+          Pause Voice (s)
+        </button>
+        <button id="viewBtn" class="btn-view" disabled aria-label="Narrate Current View (Shortcut c)">
+          Current View (c)
+        </button>
+        <button id="voiceBtn" class="btn-voice" disabled aria-label="Voice Command (Shortcut v)">
+          Voice Cmd (v)
+        </button>
+        <button id="sceneBtn" class="btn-scene" disabled aria-label="Describe Scene with Gemini AI">
+          AI Scene (Gemini)
+        </button>
+      </div>
+
+      <div>
+        <div class="label">Live Spoken Guidance</div>
+        <div id="guidanceText" class="guidance-box" aria-live="assertive">
+          Press "Start Camera &amp; Voice Guidance" to activate real-time scanning.
+        </div>
+      </div>
+
+      <div>
+        <div class="label">Safe Path Advice</div>
+        <div id="safePathText" class="guidance-box" style="min-height: 58px;" aria-live="polite">
+          Waiting for camera feed...
+        </div>
+      </div>
+
+      <div class="shortcuts">
+        <strong>Keyboard Shortcuts:</strong>
+        <kbd>c</kbd> Full current view &nbsp;|&nbsp;
+        <kbd>s</kbd> Pause/Resume voice &nbsp;|&nbsp;
+        <kbd>v</kbd> Voice command (<em>"what do you see"</em>, <em>"safe path"</em>, <em>"describe scene"</em>, <em>"stop"</em>, <em>"start"</em>)
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const video = document.getElementById("video");
+    const canvas = document.getElementById("overlay");
+    const ctx = canvas.getContext("2d");
+
+    const captureCanvas = document.createElement("canvas");
+    captureCanvas.width = 640;
+    captureCanvas.height = 480;
+    const captureCtx = captureCanvas.getContext("2d");
+
+    const startBtn = document.getElementById("startBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const viewBtn = document.getElementById("viewBtn");
+    const voiceBtn = document.getElementById("voiceBtn");
+    const sceneBtn = document.getElementById("sceneBtn");
+
+    const statusPill = document.getElementById("statusPill");
+    const guidanceText = document.getElementById("guidanceText");
+    const safePathText = document.getElementById("safePathText");
+    const fpsVal = document.getElementById("fpsVal");
+    const latVal = document.getElementById("latVal");
+    const objVal = document.getElementById("objVal");
+
+    const HAZARD_NAMES = new Set(["person", "car", "chair", "truck", "bicycle", "bus", "motorcycle"]);
+
+    let stream = null;
+    let ws = null;
+    let running = false;
+    let guidanceActive = true;
+    let inFlight = false;
+    let lastObjects = [];
+    let lastFrameTs = performance.now();
+    let fpsSmoothed = 0;
+
+    function speak(text, priority = false) {
+      if (!text || !text.trim()) return;
+      guidanceText.textContent = text;
+
+      if (!guidanceActive && !priority) return;
+      if (!("speechSynthesis" in window)) return;
+
+      if (window.speechSynthesis.speaking && !priority) {
+        return; // Prevent cutting off an active sentence mid-word
+      }
+      if (priority) {
+        window.speechSynthesis.cancel();
+      }
+
+      const utter = new SpeechSynthesisUtterance(text);
+      utter.rate = 1.08;
+      utter.pitch = 1.0;
+      utter.volume = 1.0;
+      window.speechSynthesis.speak(utter);
+    }
+
+    function updateStatusUI() {
+      if (!running) {
+        statusPill.textContent = "Stopped";
+        statusPill.className = "status-pill";
+        return;
+      }
+      if (guidanceActive) {
+        statusPill.textContent = "AI Vision Active";
+        statusPill.className = "status-pill active";
+        pauseBtn.textContent = "Pause Voice (s)";
+      } else {
+        statusPill.textContent = "Voice Paused (Press s)";
+        statusPill.className = "status-pill paused";
+        pauseBtn.textContent = "Resume Voice (s)";
+      }
+    }
+
+    function drawFrame() {
+      if (!running) return;
+      if (video.readyState >= 2) {
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        for (const obj of lastObjects) {
+          const [x1, y1, x2, y2] = obj.box;
+          const color = HAZARD_NAMES.has(obj.name) ? "#ef4444" : "#22c55e";
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2.5;
+          ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+          const label = `${obj.name} ${Math.round((obj.conf || 0) * 100)}%`;
+          ctx.font = "bold 14px system-ui, sans-serif";
+          const tw = ctx.measureText(label).width + 10;
+          const ly = Math.max(y1 - 22, 0);
+          ctx.fillStyle = color;
+          ctx.fillRect(x1, ly, tw, 20);
+          ctx.fillStyle = "#ffffff";
+          ctx.fillText(label, x1 + 5, ly + 15);
+        }
+      }
+      requestAnimationFrame(drawFrame);
+    }
+
+    function sendNextFrame() {
+      if (!running || !ws || ws.readyState !== WebSocket.OPEN) return;
+      if (inFlight || video.readyState < 2) {
+        setTimeout(sendNextFrame, 30);
+        return;
+      }
+      inFlight = true;
+      captureCtx.drawImage(video, 0, 0, 640, 480);
+      captureCanvas.toBlob(
+        (blob) => {
+          if (blob && ws && ws.readyState === WebSocket.OPEN && running) {
+            ws.send(blob);
+          } else {
+            inFlight = false;
+          }
+        },
+        "image/jpeg",
+        0.72
+      );
+    }
+
+    function connectWebSocket() {
+      const proto = window.location.protocol === "https:" ? "wss://" : "ws://";
+      ws = new WebSocket(`${proto}${window.location.host}/ws/vision`);
+
+      ws.onopen = () => {
+        inFlight = false;
+        sendNextFrame();
+      };
+
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        if (data.type === "frame_result") {
+          inFlight = false;
+          lastObjects = data.objects || [];
+          objVal.textContent = lastObjects.length;
+          latVal.textContent = `${data.inference_ms} ms`;
+
+          const now = performance.now();
+          const instFps = 1000 / Math.max(now - lastFrameTs, 1);
+          lastFrameTs = now;
+          fpsSmoothed = fpsSmoothed ? fpsSmoothed * 0.7 + instFps * 0.3 : instFps;
+          fpsVal.textContent = Math.round(fpsSmoothed);
+
+          if (data.safe_path) {
+            safePathText.textContent = data.safe_path;
+          }
+          if (data.speech_text && guidanceActive) {
+            speak(data.speech_text, Boolean(data.is_priority));
+          }
+          setTimeout(sendNextFrame, 10);
+        } else if (data.type === "command_result") {
+          if (data.speech_text) {
+            speak(data.speech_text, true);
+          }
+        }
+      };
+
+      ws.onclose = () => {
+        inFlight = false;
+        if (running) {
+          setTimeout(connectWebSocket, 1000);
+        }
+      };
+    }
+
+    async function startAssistant() {
+      if (running) {
+        stopAssistant();
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false,
+        });
+        video.srcObject = stream;
+        await video.play();
+
+        running = true;
+        guidanceActive = true;
+        startBtn.textContent = "Stop Camera & Assistant";
+        startBtn.style.background = "#475569";
+        startBtn.style.color = "#ffffff";
+        pauseBtn.disabled = false;
+        viewBtn.disabled = false;
+        voiceBtn.disabled = false;
+        sceneBtn.disabled = false;
+
+        updateStatusUI();
+        speak("Vision assistant active. Scanning your surroundings.", true);
+        connectWebSocket();
+        requestAnimationFrame(drawFrame);
+      } catch (err) {
+        guidanceText.textContent = `Camera permission error: ${err.message}. Ensure HTTPS or localhost and allow camera access.`;
+      }
+    }
+
+    function stopAssistant() {
+      running = false;
+      inFlight = false;
+      if (ws) { ws.close(); ws = null; }
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+      }
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+      startBtn.textContent = "Start Camera & Voice Guidance";
+      startBtn.style.background = "var(--green)";
+      startBtn.style.color = "#052e16";
+      pauseBtn.disabled = true;
+      viewBtn.disabled = true;
+      voiceBtn.disabled = true;
+      sceneBtn.disabled = true;
+      updateStatusUI();
+    }
+
+    function toggleGuidance() {
+      if (!running) return;
+      guidanceActive = !guidanceActive;
+      updateStatusUI();
+      if (guidanceActive) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ action: "reset_tracker" }));
+        }
+        speak("Voice guidance resumed.", true);
+      } else {
+        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+        speak("Voice guidance paused.", true);
+      }
+    }
+
+    function requestCurrentView() {
+      if (!running || !ws || ws.readyState !== WebSocket.OPEN) return;
+      ws.send(JSON.stringify({ action: "current_view" }));
+    }
+
+    async function describeSceneWithAI() {
+      if (!running) return;
+      speak("Analyzing complete scene with AI vision...", true);
+      captureCtx.drawImage(video, 0, 0, 640, 480);
+      captureCanvas.toBlob(async (blob) => {
+        if (!blob) return;
+        const form = new FormData();
+        form.append("file", blob, "scene.jpg");
+        try {
+          const res = await fetch("/api/describe-scene", { method: "POST", body: form });
+          const data = await res.json();
+          speak(data.description || "Scene analysis unavailable.", true);
+        } catch (err) {
+          speak("AI scene analysis failed. Continuing live object detection.", true);
+        }
+      }, "image/jpeg", 0.85);
+    }
+
+    function triggerVoiceCommand() {
+      if (!running) return;
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SpeechRec) {
+        const manual = prompt("Voice recognition is not supported in this browser. Type a command (view, safe path, describe scene, stop, start):");
+        if (manual) handleVoiceCommand(manual.toLowerCase());
+        return;
+      }
+
+      speak("Listening for command...", true);
+      const rec = new SpeechRec();
+      rec.lang = "en-US";
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+
+      rec.onresult = (e) => {
+        const cmd = e.results[0][0].transcript.toLowerCase().trim();
+        handleVoiceCommand(cmd);
+      };
+      rec.onerror = () => {
+        speak("No command heard. Please press v and try again.", true);
+      };
+      setTimeout(() => rec.start(), 600);
+    }
+
+    function handleVoiceCommand(cmd) {
+      if (["view", "current", "front", "what do you see", "tell"].some((k) => cmd.includes(k))) {
+        requestCurrentView();
+      } else if (["stop", "pause", "quiet", "mute"].some((k) => cmd.includes(k))) {
+        if (guidanceActive) toggleGuidance();
+      } else if (["start", "resume", "continue"].some((k) => cmd.includes(k))) {
+        if (!guidanceActive) toggleGuidance();
+      } else if (cmd.includes("describe") || cmd.includes("scene")) {
+        describeSceneWithAI();
+      } else if (cmd.includes("path") || cmd.includes("safe")) {
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ action: "safe_path" }));
+        }
+      } else {
+        speak(`Command not recognized: ${cmd}`, true);
+      }
+    }
+
+    startBtn.addEventListener("click", startAssistant);
+    pauseBtn.addEventListener("click", toggleGuidance);
+    viewBtn.addEventListener("click", requestCurrentView);
+    voiceBtn.addEventListener("click", triggerVoiceCommand);
+    sceneBtn.addEventListener("click", describeSceneWithAI);
+
+    window.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+      const k = e.key.toLowerCase();
+      if (k === "c") requestCurrentView();
+      else if (k === "s") toggleGuidance();
+      else if (k === "v") triggerVoiceCommand();
+    });
+  </script>
+</body>
+</html>

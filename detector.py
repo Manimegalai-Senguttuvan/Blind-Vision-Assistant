@@ -1,4 +1,11 @@
 import os
+import tempfile
+
+# Ensure Ultralytics settings directory is writable in cloud/container/restricted environments
+_default_ultralytics_dir = os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "Ultralytics")
+if "YOLO_CONFIG_DIR" not in os.environ and not os.access(_default_ultralytics_dir, os.W_OK):
+    os.environ["YOLO_CONFIG_DIR"] = os.path.join(tempfile.gettempdir(), "Ultralytics")
+
 import torch
 from ultralytics import YOLO
 from config import CONFIDENCE_THRESHOLD

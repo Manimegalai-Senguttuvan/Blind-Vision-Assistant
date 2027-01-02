@@ -1,0 +1,15 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+.git/
+.env
+.env.*
+*.pt
+models/
+runs/
+*.docx
+*.pptx
+*.jpg
+!static/*.jpg
+INTERVIEW_PREPARATION_GUIDE.md
